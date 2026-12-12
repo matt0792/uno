@@ -1,0 +1,74 @@
+// A Kage port of https://www.shadertoy.com/view/Ms23DR
+//
+// The original license comment is:
+//	Loosely based on postprocessing shader by inigo quilez,
+//	License Creative Commons Attribution-NonCommercial-ShareAlike 3.0 Unported License.
+//	https://creativecommons.org/licenses/by-nc-sa/3.0/deed.en
+
+package main
+
+//kage:unit pixels
+
+// Intensity scales every effect: 0 = untouched image, 1 = full CRT.
+var Intensity float
+
+func curve(uv vec2) vec2 {
+	uv = (uv - 0.5) * 2
+	uv *= 1.1
+	uv.x *= (1 + pow((abs(uv.y)/5), 2))
+	uv.y *= (1 + pow((abs(uv.x)/4), 2))
+	uv = uv/2 + 0.5
+	uv = uv*0.92 + 0.04
+
+	return uv
+}
+
+func Fragment(dst vec4, src vec2, color vec4) vec4 {
+	origin, size := imageSrcRegionOnTexture()
+	t := Intensity
+
+	// Screen curvature: slides from flat to fully bent.
+	q := (src - origin) / size
+	uv := mix(q, curve(q), t)
+
+	// Chromatic aberration: per-channel offsets shrink to zero.
+	offR := vec2(0.001, 0.001) * t
+	offG := vec2(0.000, -0.002) * t
+	offB := vec2(-0.002, 0.000) * t
+
+	var col vec3
+	col.r = imageSrc0At((uv+offR)*size + origin).r
+	col.g = imageSrc0At((uv+offG)*size + origin).g
+	col.b = imageSrc0At((uv+offB)*size + origin).b
+
+	// Ghosting plus a lifted black level.
+	var ghost vec3
+	ghost.r = 0.08 * imageSrc0At((uv+offR+0.75*vec2(0.025, -0.027))*size + origin).r
+	ghost.g = 0.05 * imageSrc0At((uv+offG+0.75*vec2(-0.022, -0.02))*size + origin).g
+	ghost.b = 0.08 * imageSrc0At((uv+offB+0.75*vec2(-0.02, -0.018))*size + origin).b
+	col += (ghost + 0.05) * t
+
+	// Contrast curve.
+	col = mix(col, clamp(col*0.6+0.4*col*col, 0, 1), t)
+
+	// Vignette. Clamped so pixels outside the curved screen don't pass a negative to pow.
+	vig := max(16.0*uv.x*uv.y*(1-uv.x)*(1-uv.y), 0)
+	col *= mix(1.0, pow(vig, 0.3), 0.6*t)
+
+	// Green tint.
+	col *= mix(vec3(1), vec3(0.95, 1.05, 0.95), t)
+
+	// Scanlines and aperture mask. These darken the image a lot, and the 2.8 makes up
+	// for it, so all three are blended together. Otherwise middle values come out too bright.
+	scans := clamp(0.35+0.35*sin(uv.y*size.y*1.5), 0, 1)
+	scanline := 0.4 + 0.7*pow(scans, 1.7)
+	mask := 1 - 0.65*clamp((mod(src.x, 2)-1)*2, 0, 1)
+	col *= mix(1.0, 2.8*scanline*mask, t)
+
+	// Black outside the curved screen.
+	if uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1 {
+		col = vec3(0)
+	}
+
+	return vec4(col, 1)
+}

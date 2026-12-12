@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"embed"
 	"image"
+	_ "image/png"
 	"strconv"
 	"strings"
 
@@ -13,10 +14,25 @@ import (
 //go:embed assets/*.png
 var assets embed.FS
 
-var cards map[string]Card
+var cards []Card
+
+var cardBackImg *ebiten.Image
+
+func GetCardAsset(color CardColor, cardType CardType, num int) (Card, bool) {
+	for _, c := range cards {
+		if c.Color == color && c.CardType == cardType && c.Number == num {
+			return c, true
+		}
+	}
+
+	var zero Card
+	return zero, false
+}
+
+const cardScale = 4.0
 
 func loadImage(path string) *ebiten.Image {
-	b, err := assets.ReadFile(path)
+	b, err := assets.ReadFile("assets/" + path)
 	if err != nil {
 		panic(err)
 	}
@@ -24,20 +40,43 @@ func loadImage(path string) *ebiten.Image {
 	if err != nil {
 		panic(err)
 	}
-	return ebiten.NewImageFromImage(img)
+	src := ebiten.NewImageFromImage(img)
+
+	size := src.Bounds()
+	dst := ebiten.NewImage(
+		int(float64(size.Dx())*cardScale),
+		int(float64(size.Dy())*cardScale),
+	)
+
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Scale(cardScale, cardScale)
+	op.Filter = ebiten.FilterNearest
+	dst.DrawImage(src, op)
+
+	return dst
 }
 
-func readAssets() {
+func LoadAssets() {
 	items, _ := assets.ReadDir("assets")
 	for _, item := range items {
 		if !item.IsDir() {
-			parseCard(item.Name())
+			card, ok := parseCard(item.Name())
+			if ok {
+				cards = append(cards, card)
+			}
 		}
 	}
 }
 
-func parseCard(path string) Card {
+func parseCard(path string) (Card, bool) {
 	trimmed := strings.TrimSuffix(path, ".png")
+
+	if trimmed == "color_back" {
+		cardBackImg = loadImage(path)
+		var zero Card
+		return zero, false
+	}
+
 	parts := strings.Split(trimmed, "_")
 	color := parseCardColor(parts)
 	cardType := parseCardType(parts)
@@ -47,7 +86,12 @@ func parseCard(path string) Card {
 	}
 	img := loadImage(path)
 
-	return Card{}
+	return Card{
+		Img:      img,
+		Color:    color,
+		CardType: cardType,
+		Number:   num,
+	}, true
 }
 
 func parseCardType(parts []string) CardType {

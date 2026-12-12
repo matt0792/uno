@@ -1,29 +1,59 @@
 package main
 
 import (
-	"os"
+	_ "embed"
+	"fmt"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 const (
 	screenW, screenH = 640 * 2, 480 * 2
 )
 
-type Scene interface {
-	Update() (next Scene, err error)
-	Draw(screen *ebiten.Image)
-}
+//go:embed crt.kage
+var crtKage []byte
 
 type Game struct {
 	s Scene
+
+	offscreen *ebiten.Image
+	shader    *ebiten.Shader
+	frames    int
+
+	crtAmount   float64
+	showCRTInfo bool
 }
 
 func NewGame(s Scene) *Game {
-	return &Game{s}
+	sh, err := ebiten.NewShader(crtKage)
+	if err != nil {
+		panic(err)
+	}
+	return &Game{
+		s:         s,
+		offscreen: ebiten.NewImage(screenW, screenH),
+		shader:    sh,
+		crtAmount: 0.5,
+	}
 }
 
 func (g *Game) Update() error {
+	g.frames++
+
+	if inpututil.IsKeyJustPressed(ebiten.KeyBracketLeft) {
+		g.crtAmount -= 0.05
+	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyBracketRight) {
+		g.crtAmount += 0.05
+	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyBackslash) {
+		g.showCRTInfo = !g.showCRTInfo
+	}
+	g.crtAmount = max(0, min(1, g.crtAmount))
+
 	next, err := g.s.Update()
 	if err != nil {
 		return err
@@ -35,21 +65,36 @@ func (g *Game) Update() error {
 }
 
 func (g *Game) Draw(screen *ebiten.Image) {
+	g.offscreen.Clear()
+	g.s.Draw(g.offscreen)
+
+	op := &ebiten.DrawRectShaderOptions{}
+	op.Images[0] = g.offscreen
+	op.Uniforms = map[string]any{
+		"Time":      float32(g.frames) / 60,
+		"Intensity": float32(g.crtAmount),
+	}
+	screen.DrawRectShader(screenW, screenH, g.shader, op)
+
+	if g.showCRTInfo {
+		ebitenutil.DebugPrint(screen, fmt.Sprintf("CRT: %.2f", g.crtAmount))
+	}
 	g.s.Draw(screen)
 }
 
 func (g *Game) Layout(_, _ int) (int, int) { return screenW, screenH }
 
 func main() {
-	readAssets()
-	os.Exit(0)
+	LoadAssets()
 
-	ebiten.SetWindowSize(1280, 960)
+	ebiten.SetWindowSize(screenW, screenH)
 	// ebiten.SetWindowTitle("")
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetScreenFilterEnabled(false)
 
-	g := NewGame(nil)
+	s := NewGameScene(4)
+
+	g := NewGame(s)
 
 	if err := ebiten.RunGame(g); err != nil {
 		panic(err)
