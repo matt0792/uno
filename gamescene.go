@@ -122,8 +122,9 @@ func NewGameScene(conn Conn, lobby room.Lobby, t room.Table) *GameScene {
 
 	mine := g.hands[g.you]
 	mine.OnClick = func() {
-		c := mine.HoveredCard
-		if c == nil || !ready() {
+		// a card has to be lifted before it's played: hovering lifts it with a mouse, a first tap with touch
+		c := mine.CardAt(cursor())
+		if c == nil || c != mine.HoveredCard || !ready() {
 			return
 		}
 		if defs[c.ID].CardType == game.CardTypeWild {

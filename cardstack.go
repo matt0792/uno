@@ -25,6 +25,9 @@ type CardStack struct {
 	Centered    bool
 	Lift        float64
 	HoveredCard *CardEntity
+
+	origin Vec2
+	step   float64
 }
 
 func newStackedCard(c *CardEntity) stackedCard {
@@ -88,16 +91,11 @@ func (s *CardStack) Update() {
 	s.X, s.Y = origin.x, origin.y-s.Lift
 	s.H = h + s.Lift
 
+	s.origin, s.step = origin, step
+
 	s.HoveredCard = nil
 	if s.Lift > 0 {
-		mx, my := ebiten.CursorPosition()
-		x, y := float64(mx), float64(my)
-		for i, c := range s.cards {
-			left := origin.x + float64(i)*step
-			if x >= left && x < left+w && y >= origin.y-s.Lift && y < origin.y+h {
-				s.HoveredCard = c.CardEntity // later cards are on top, so they win
-			}
-		}
+		s.HoveredCard = s.CardAt(cursor())
 	}
 
 	for i, c := range s.cards {
@@ -113,6 +111,18 @@ func (s *CardStack) Update() {
 		c.Angle.Desired = c.tilt * s.Mess * math.Pi
 		c.Update()
 	}
+}
+
+func (s *CardStack) CardAt(p Vec2) *CardEntity {
+	var hit *CardEntity
+	for i, c := range s.cards {
+		w, h := c.Size()
+		left := s.origin.x + float64(i)*s.step
+		if p.x >= left && p.x < left+w && p.y >= s.origin.y-s.Lift && p.y < s.origin.y+h {
+			hit = c.CardEntity // later cards are on top, so they win
+		}
+	}
+	return hit
 }
 
 func (s *CardStack) Draw(screen *ebiten.Image) {

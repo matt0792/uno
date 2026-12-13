@@ -4,7 +4,6 @@ import (
 	"image/color"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
@@ -28,18 +27,18 @@ func (sc *ScreenController) Add(c *Clickable) {
 }
 
 func (sc *ScreenController) Update() {
-	mx, my := ebiten.CursorPosition()
+	p := cursor()
 
 	var hit *Clickable
 	for i := len(sc.items) - 1; i >= 0; i-- {
 		sc.items[i].Hovered = false
-		if hit == nil && sc.items[i].Contains(float64(mx), float64(my)) {
+		if hit == nil && sc.items[i].Contains(p.x, p.y) {
 			hit = sc.items[i]
 			hit.Hovered = true
 		}
 	}
 
-	if hit != nil && hit.OnClick != nil && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+	if hit != nil && hit.OnClick != nil && tapped {
 		hit.OnClick()
 	}
 }

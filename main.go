@@ -42,6 +42,7 @@ func NewGame(s Scene) *Game {
 }
 
 func (g *Game) Update() error {
+	updateInput()
 	g.frames++
 
 	if inpututil.IsKeyJustPressed(ebiten.KeyBracketLeft) {
