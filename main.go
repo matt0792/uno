@@ -11,8 +11,12 @@ import (
 )
 
 const (
-	screenW, screenH = 640 * 2, 480 * 2
+	landscapeW, landscapeH = 1280, 960
+	portraitW              = 720
 )
+
+// Set by Layout: a fixed landscape screen, or a narrower one for tall windows like phones.
+var screenW, screenH float64 = landscapeW, landscapeH
 
 //go:embed crt.kage
 var crtKage []byte
@@ -35,7 +39,7 @@ func NewGame(s Scene) *Game {
 	}
 	return &Game{
 		s:         s,
-		offscreen: ebiten.NewImage(screenW, screenH),
+		offscreen: ebiten.NewImage(landscapeW, landscapeH),
 		shader:    sh,
 		crtAmount: 0.5,
 	}
@@ -67,6 +71,10 @@ func (g *Game) Update() error {
 }
 
 func (g *Game) Draw(screen *ebiten.Image) {
+	if g.offscreen.Bounds() != screen.Bounds() {
+		g.offscreen.Deallocate()
+		g.offscreen = ebiten.NewImage(screen.Bounds().Dx(), screen.Bounds().Dy())
+	}
 	g.offscreen.Clear()
 	g.s.Draw(g.offscreen)
 
@@ -76,19 +84,26 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		"Time":      float32(g.frames) / 60,
 		"Intensity": float32(g.crtAmount),
 	}
-	screen.DrawRectShader(screenW, screenH, g.shader, op)
+	screen.DrawRectShader(screen.Bounds().Dx(), screen.Bounds().Dy(), g.shader, op)
 
 	if g.showCRTInfo {
 		ebitenutil.DebugPrint(screen, fmt.Sprintf("CRT: %.2f", g.crtAmount))
 	}
 }
 
-func (g *Game) Layout(_, _ int) (int, int) { return screenW, screenH }
+func (g *Game) Layout(outsideW, outsideH int) (int, int) {
+	w, h := landscapeW, landscapeH
+	if outsideH*2 > outsideW*3 {
+		w, h = portraitW, min(max(portraitW*outsideH/outsideW, 1200), 1600)
+	}
+	screenW, screenH = float64(w), float64(h)
+	return w, h
+}
 
 func main() {
 	LoadAssets()
 
-	ebiten.SetWindowSize(screenW, screenH)
+	ebiten.SetWindowSize(landscapeW, landscapeH)
 	// ebiten.SetWindowTitle("")
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetScreenFilterEnabled(false)

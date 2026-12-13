@@ -62,10 +62,11 @@ type GameScene struct {
 
 	wild     game.CardID // awaiting a colour
 	picker   ScreenController
+	backdrop Clickable
 	swatches []*Clickable
-}
 
-const playHeight = (screenH / 2) - 100
+	laidOut Vec2
+}
 
 func NewGameScene(conn Conn, lobby room.Lobby, t room.Table) *GameScene {
 	g := &GameScene{
@@ -77,9 +78,16 @@ func NewGameScene(conn Conn, lobby room.Lobby, t room.Table) *GameScene {
 		turnTimeout: t.TurnTimeout,
 		turnStarted: time.Now(),
 		wild:        game.NoCard,
-		deck:        CardStack{Pos: Vec2{screenW/2 + 60, playHeight}, FaceDown: true, Mess: 0.01},
-		played:      CardStack{Pos: Vec2{screenW/2 - 160, playHeight}, Mess: 0.4},
+		deck:        CardStack{FaceDown: true, Mess: 0.01},
+		played:      CardStack{Mess: 0.4},
 	}
+	for range t.Counts {
+		g.hands = append(g.hands, &CardStack{Spread: true, Centered: true})
+	}
+	for range game.CardColors {
+		g.swatches = append(g.swatches, &Clickable{})
+	}
+	g.layout()
 
 	for range t.Deck {
 		g.deck.Push(NewCardEntity(game.NoCard, g.deck.Pos.x, g.deck.Pos.y))
@@ -88,31 +96,14 @@ func NewGameScene(conn Conn, lobby room.Lobby, t room.Table) *GameScene {
 		g.played.Push(NewCardEntity(id, g.played.Pos.x, g.played.Pos.y))
 	}
 
-	const cx, cy = screenW / 2, screenH / 2
-	const rx, ry = 460, 360
-	n := len(t.Counts)
 	for i, count := range t.Counts {
-		seat := (i - t.You + n) % n
-		a := math.Pi/2 + 2*math.Pi*float64(seat)/float64(n)
-		hand := &CardStack{
-			Pos:      Vec2{cx + rx*math.Cos(a), cy + ry*math.Sin(a)},
-			Spread:   true,
-			Centered: true,
-			FaceDown: seat != 0,
-			MaxWidth: 300,
-		}
-		if seat == 0 {
-			hand.MaxWidth = 800
-			hand.Lift = 25
-		}
 		for j := range count {
 			id := game.NoCard
 			if i == t.You {
 				id = t.Hand[j]
 			}
-			hand.Push(NewCardEntity(id, g.deck.Pos.x, g.deck.Pos.y))
+			g.hands[i].Push(NewCardEntity(id, g.deck.Pos.x, g.deck.Pos.y))
 		}
-		g.hands = append(g.hands, hand)
 	}
 
 	ready := func() bool { return g.turn == g.you && !g.seq.Busy() && !g.over }
@@ -141,24 +132,74 @@ func NewGameScene(conn Conn, lobby room.Lobby, t room.Table) *GameScene {
 	g.ctrl.Add(&mine.Clickable)
 	g.ctrl.Add(&g.deck.Clickable)
 
-	g.picker.Add(&Clickable{W: screenW, H: screenH, OnClick: func() { g.wild = game.NoCard }})
-	w, h := NewCardEntity(game.NoCard, 0, 0).Size()
+	g.backdrop.OnClick = func() { g.wild = game.NoCard }
+	g.picker.Add(&g.backdrop)
 	for i, c := range game.CardColors {
-		swatch := &Clickable{
-			X: screenW/2 + (float64(i)-2)*(w+handGap) + handGap/2,
-			Y: playHeight,
-			W: w,
-			H: h,
-			OnClick: func() {
-				act(game.Action{Kind: game.ActionPlay, Card: g.wild, Color: c})
-				g.wild = game.NoCard
-			},
+		g.swatches[i].OnClick = func() {
+			act(game.Action{Kind: game.ActionPlay, Card: g.wild, Color: c})
+			g.wild = game.NoCard
 		}
-		g.swatches = append(g.swatches, swatch)
-		g.picker.Add(swatch)
+		g.picker.Add(g.swatches[i])
 	}
 
 	return g
+}
+
+func (g *GameScene) layout() {
+	g.laidOut = Vec2{screenW, screenH}
+	cx, cy := screenW/2, screenH/2
+	w, h := NewCardEntity(game.NoCard, 0, 0).Size()
+	playY := cy - 100
+
+	n := len(g.hands)
+	for i, hand := range g.hands {
+		seat := (i - g.you + n) % n
+		hand.FaceDown = seat != 0
+		hand.MaxWidth = 300
+	}
+	mine := g.hands[g.you]
+	mine.Lift = 25
+
+	if screenH <= screenW {
+		// round an ellipse, clockwise from you at the bottom
+		for i, hand := range g.hands {
+			seat := (i - g.you + n) % n
+			a := math.Pi/2 + 2*math.Pi*float64(seat)/float64(n)
+			hand.Pos = Vec2{cx + 460*math.Cos(a), cy + 360*math.Sin(a)}
+		}
+		mine.MaxWidth = 800
+	} else {
+		// two columns above you, clockwise: up the left, then down the right
+		const rowH = 180
+		others := n - 1
+		left := (others + 1) / 2
+		for i, hand := range g.hands {
+			seat := (i - g.you + n) % n
+			switch {
+			case seat == 0:
+				hand.Pos = Vec2{cx, screenH - 130}
+			case others == 1:
+				hand.Pos = Vec2{cx, 124}
+			case seat <= left:
+				hand.Pos = Vec2{cx - 180, 124 + float64(left-seat)*rowH}
+			default:
+				hand.Pos = Vec2{cx + 180, 124 + float64(seat-left-1)*rowH}
+			}
+		}
+		mine.MaxWidth = screenW - 40
+
+		rowsBottom := 60 + float64(left)*rowH
+		handTop := screenH - 130 - h/2 - mine.Lift - 40
+		playY = (rowsBottom+handTop)/2 - h/2
+	}
+
+	g.deck.Pos = Vec2{cx + 60, playY}
+	g.played.Pos = Vec2{cx - 160, playY}
+
+	g.backdrop.W, g.backdrop.H = screenW, screenH
+	for i, s := range g.swatches {
+		s.X, s.Y, s.W, s.H = cx+(float64(i)-2)*(w+handGap)+handGap/2, playY, w, h
+	}
 }
 
 func (g *GameScene) animate(events []game.Event) {
@@ -225,6 +266,9 @@ func (g *GameScene) Update() (Scene, error) {
 		}
 	}
 
+	if g.laidOut != (Vec2{screenW, screenH}) {
+		g.layout()
+	}
 	g.seq.Update()
 	if g.next != nil {
 		return g.next, nil
@@ -281,8 +325,8 @@ func (g *GameScene) Draw(screen *ebiten.Image) {
 	}
 
 	if g.wild != game.NoCard {
-		vector.FillRect(screen, 0, 0, screenW, screenH, color.RGBA{0, 0, 0, 0xa0}, false)
-		drawText(screen, "pick a colour", screenW/2, playHeight-50, 36, text.AlignCenter)
+		vector.FillRect(screen, 0, 0, float32(screenW), float32(screenH), color.RGBA{0, 0, 0, 0xa0}, false)
+		drawText(screen, "pick a colour", screenW/2, g.swatches[0].Y-50, 36, text.AlignCenter)
 		for i, s := range g.swatches {
 			op := &ebiten.DrawImageOptions{}
 			lift := 0.0
