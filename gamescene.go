@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"image/color"
 	"log"
 	"math"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -50,6 +52,9 @@ type GameScene struct {
 	over  bool
 	next  Scene
 
+	turnTimeout time.Duration
+	turnStarted time.Time
+
 	ctrl         ScreenController
 	hands        []*CardStack
 	deck, played CardStack
@@ -64,14 +69,16 @@ const playHeight = (screenH / 2) - 100
 
 func NewGameScene(conn Conn, lobby room.Lobby, t room.Table) *GameScene {
 	g := &GameScene{
-		conn:   conn,
-		lobby:  lobby,
-		you:    t.You,
-		turn:   t.Turn,
-		color:  t.Color,
-		wild:   game.NoCard,
-		deck:   CardStack{Pos: Vec2{screenW/2 + 60, playHeight}, FaceDown: true, Mess: 0.01},
-		played: CardStack{Pos: Vec2{screenW/2 - 160, playHeight}, Mess: 0.4},
+		conn:        conn,
+		lobby:       lobby,
+		you:         t.You,
+		turn:        t.Turn,
+		color:       t.Color,
+		turnTimeout: t.TurnTimeout,
+		turnStarted: time.Now(),
+		wild:        game.NoCard,
+		deck:        CardStack{Pos: Vec2{screenW/2 + 60, playHeight}, FaceDown: true, Mess: 0.01},
+		played:      CardStack{Pos: Vec2{screenW/2 - 160, playHeight}, Mess: 0.4},
 	}
 
 	for range t.Deck {
@@ -187,6 +194,8 @@ func (g *GameScene) animate(events []game.Event) {
 				g.played.Push(top)
 			case game.EventTurn:
 				g.turn = ev.Player
+				g.turnStarted = time.Now()
+				g.wild = game.NoCard
 			}
 		})
 	}
@@ -259,6 +268,9 @@ func (g *GameScene) Draw(screen *ebiten.Image) {
 		}
 		if i == g.turn && !g.over {
 			name = "> " + name + " <"
+		}
+		if left := g.turnTimeout - time.Since(g.turnStarted); i == g.you && i == g.turn && g.turnTimeout > 0 && left < 10*time.Second {
+			name += fmt.Sprintf(" %ds", max(0, int(left.Seconds())))
 		}
 		y := h.Pos.y + h.H/2 + 28
 		if i == g.you {

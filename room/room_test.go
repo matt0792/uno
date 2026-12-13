@@ -1,6 +1,7 @@
 package room
 
 import (
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ func newRoom() (*Room, *inbox) {
 		in.mu.Lock()
 		defer in.mu.Unlock()
 		in.msgs[userID] = append(in.msgs[userID], m)
-	})
+	}, 0)
 	r.botDelay, r.awayDelay, r.eventDelay = time.Millisecond, time.Millisecond, 0
 	return r, in
 }
@@ -163,6 +164,19 @@ func TestAGameRunsToTheEnd(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("game never finished")
+}
+
+func TestASlowPlayerIsPlayedFor(t *testing.T) {
+	r, in := newRoom()
+	defer r.Close()
+	r.turnTimeout = time.Millisecond
+	must(t, r.Join("ann", "Ann"))
+	must(t, r.Join("bob", "Bob"))
+	r.Handle("ann", Request{Kind: RequestStart})
+
+	in.waitFor(t, "bob", func(m Message) bool {
+		return slices.ContainsFunc(m.Events, func(e game.Event) bool { return e.Kind == game.EventTurn })
+	})
 }
 
 func must(t *testing.T, err error) {

@@ -25,7 +25,7 @@ func NewLocalConn(bots int) *LocalConn {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.inbox = append(c.inbox, m)
-	})
+	}, 0)
 	if err := c.room.Join(localUser, "You"); err != nil {
 		panic(err)
 	}

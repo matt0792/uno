@@ -2,7 +2,6 @@ package main
 
 import (
 	_ "embed"
-	"flag"
 	"fmt"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -93,12 +92,9 @@ func main() {
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetScreenFilterEnabled(false)
 
-	join := flag.String("join", "", "websocket URL of an online room; plays offline against bots without one")
-	flag.Parse()
-
 	var conn Conn = NewLocalConn(3)
-	if *join != "" {
-		conn = DialSocket(*join)
+	if url := joinURL(); url != "" {
+		conn = DialSocket(url)
 	}
 	s := NewLobbyScene(conn, room.Lobby{})
 

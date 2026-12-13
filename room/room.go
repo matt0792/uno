@@ -13,6 +13,7 @@ import (
 const (
 	MaxSeats      = 6 // 57 cards, 7 each
 	StartingCards = 7
+	TurnTimeout   = 30 * time.Second
 )
 
 var botNames = []string{"Pip", "Moss", "Wren", "Clover", "Sorrel", "Juniper"}
@@ -41,6 +42,8 @@ type Table struct {
 	Turn   int
 	Dir    int
 	Color  game.CardColor
+
+	TurnTimeout time.Duration // 0 means no limit
 }
 
 type Message struct {
@@ -76,18 +79,21 @@ type Room struct {
 	timer *time.Timer
 	gen   int // lets a timer that already fired see it's stale
 
-	botDelay   time.Duration
-	awayDelay  time.Duration
-	eventDelay time.Duration // time for clients to animate each event
+	botDelay    time.Duration
+	awayDelay   time.Duration
+	turnTimeout time.Duration
+	eventDelay  time.Duration // time for clients to animate each event
 }
 
-// send is called with the room locked, so it must not block.
-func New(send func(userID string, m Message)) *Room {
+// send is called with the room locked, so it must not block. After
+// turnTimeout a bot plays for whoever's turn it is; 0 waits forever.
+func New(send func(userID string, m Message), turnTimeout time.Duration) *Room {
 	return &Room{
-		send:       send,
-		botDelay:   700 * time.Millisecond,
-		awayDelay:  5 * time.Second,
-		eventDelay: 90 * time.Millisecond,
+		send:        send,
+		botDelay:    700 * time.Millisecond,
+		awayDelay:   5 * time.Second,
+		turnTimeout: turnTimeout,
+		eventDelay:  90 * time.Millisecond,
 	}
 }
 
@@ -268,6 +274,8 @@ func (r *Room) schedule(events int) {
 		wait = r.botDelay
 	case !s.Connected:
 		wait = r.awayDelay
+	case r.turnTimeout > 0:
+		wait = r.turnTimeout
 	default:
 		return
 	}
@@ -327,6 +335,8 @@ func (r *Room) table(seat int) *Table {
 		Turn:  m.Turn,
 		Dir:   m.Dir,
 		Color: m.Color,
+
+		TurnTimeout: r.turnTimeout,
 	}
 	for _, h := range m.Hands {
 		t.Counts = append(t.Counts, len(h))
