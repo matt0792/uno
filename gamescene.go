@@ -47,17 +47,17 @@ type GameScene struct {
 	you   int
 	turn  int
 	color game.CardColor
-	over  bool // the game has ended and the lobby takes over once the animations finish
+	over  bool
 	next  Scene
 
 	ctrl         ScreenController
-	hands        []*CardStack // indexed by seat
+	hands        []*CardStack
 	deck, played CardStack
 	seq          Sequence
 
-	wild     game.CardID // the wild waiting on a colour, or game.NoCard
+	wild     game.CardID // awaiting a colour
 	picker   ScreenController
-	swatches []*Clickable // one per game.CardColors
+	swatches []*Clickable
 }
 
 const playHeight = (screenH / 2) - 100
@@ -133,7 +133,6 @@ func NewGameScene(conn Conn, lobby room.Lobby, t room.Table) *GameScene {
 	g.ctrl.Add(&mine.Clickable)
 	g.ctrl.Add(&g.deck.Clickable)
 
-	// clicking anywhere off the swatches puts the wild back
 	g.picker.Add(&Clickable{W: screenW, H: screenH, OnClick: func() { g.wild = game.NoCard }})
 	w, h := NewCardEntity(game.NoCard, 0, 0).Size()
 	for i, c := range game.CardColors {

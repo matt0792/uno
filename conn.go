@@ -6,8 +6,6 @@ import (
 	"github.com/matt0792/uno/room"
 )
 
-// Conn is how the client reaches its room, whether that runs in this process
-// or on a server.
 type Conn interface {
 	Send(room.Request)
 	Next() (room.Message, bool)
@@ -15,7 +13,6 @@ type Conn interface {
 
 const localUser = "local"
 
-// LocalConn plays single player against a room running in this process.
 type LocalConn struct {
 	room  *room.Room
 	mu    sync.Mutex
@@ -30,7 +27,7 @@ func NewLocalConn(bots int) *LocalConn {
 		c.inbox = append(c.inbox, m)
 	})
 	if err := c.room.Join(localUser, "You"); err != nil {
-		panic(err) // an empty room always has a seat
+		panic(err)
 	}
 	for range bots {
 		c.Send(room.Request{Kind: room.RequestAddBot})

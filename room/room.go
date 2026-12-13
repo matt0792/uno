@@ -1,6 +1,4 @@
-// Package room seats players and bots around a game.Match and tells each of
-// them only what they are allowed to see. It knows nothing about networks:
-// whoever owns a Room delivers its messages, in process or over a socket.
+// Package room runs a match for players and bots, with no networking.
 package room
 
 import (
@@ -13,7 +11,7 @@ import (
 )
 
 const (
-	MaxSeats      = 6 // the deck has 57 cards and everyone starts with 7
+	MaxSeats      = 6 // 57 cards, 7 each
 	StartingCards = 7
 )
 
@@ -28,17 +26,16 @@ type Seat struct {
 
 type Lobby struct {
 	Seats   []Seat
-	Host    int // seat of the player who can add bots and start, -1 if nobody is connected
+	Host    int // -1 if nobody is connected
 	You     int
 	Playing bool
-	Results []string // names in the order they finished the last game
+	Results []string
 }
 
-// Table is everything one seat can see of a game in progress.
 type Table struct {
 	You    int
 	Hand   []game.CardID
-	Counts []int // cards in each seat's hand
+	Counts []int
 	Pile   []game.CardID
 	Deck   int
 	Turn   int
@@ -64,8 +61,8 @@ const (
 
 type Request struct {
 	Kind   RequestKind
-	Action game.Action // for RequestAct
-	Seat   int         // for RequestRemoveBot
+	Action game.Action
+	Seat   int
 }
 
 type Room struct {
@@ -77,15 +74,14 @@ type Room struct {
 	results []string
 
 	timer *time.Timer
-	gen   int // bumped whenever the timer is replaced, so a timer that already fired knows to stand down
+	gen   int // lets a timer that already fired see it's stale
 
 	botDelay   time.Duration
-	awayDelay  time.Duration // how long a disconnected player's turn waits before a bot plays it
-	eventDelay time.Duration // roughly how long a client spends animating one event
+	awayDelay  time.Duration
+	eventDelay time.Duration // time for clients to animate each event
 }
 
-// New makes an empty room. send is called with the room locked, so it must
-// not block or call back into the room.
+// send is called with the room locked, so it must not block.
 func New(send func(userID string, m Message)) *Room {
 	return &Room{
 		send:       send,
@@ -95,7 +91,6 @@ func New(send func(userID string, m Message)) *Room {
 	}
 }
 
-// Join seats a new player in the lobby, or reconnects one who already has a seat.
 func (r *Room) Join(userID, name string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -126,8 +121,6 @@ func (r *Room) Join(userID, name string) error {
 	return nil
 }
 
-// Leave gives up a seat in the lobby, or leaves it to a bot during a game.
-// It reports whether anyone is still connected.
 func (r *Room) Leave(userID string) (occupied bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -164,7 +157,6 @@ func (r *Room) Handle(userID string, req Request) {
 	}
 }
 
-// Summary is the lobby as someone outside the room sees it.
 func (r *Room) Summary() Lobby {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -177,7 +169,6 @@ func (r *Room) Summary() Lobby {
 	}
 }
 
-// Close stops any bot that is waiting to move.
 func (r *Room) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -262,9 +253,6 @@ func (r *Room) apply(seat int, a game.Action) error {
 	return nil
 }
 
-// schedule replaces the turn timer, starting a new one if a bot, or a bot
-// standing in for someone who left, is up next. Clients get time to animate
-// the events they were just sent before the bot moves.
 func (r *Room) schedule(events int) {
 	if r.timer != nil {
 		r.timer.Stop()
@@ -292,7 +280,7 @@ func (r *Room) schedule(events int) {
 			return
 		}
 		p := r.match.Turn
-		_ = r.apply(p, game.BotMove(r.match, p)) // the bot only makes legal moves
+		_ = r.apply(p, game.BotMove(r.match, p))
 	})
 }
 

@@ -19,9 +19,9 @@ var assets embed.FS
 var defs = game.StandardDeck()
 
 var (
-	cardFaces   []*ebiten.Image // indexed by game.CardID
+	cardFaces   []*ebiten.Image // by CardID
 	cardBackImg *ebiten.Image
-	blankCards  = map[game.CardColor]*ebiten.Image{} // shown when picking a wild's colour
+	blankCards  = map[game.CardColor]*ebiten.Image{}
 	fontSource  *text.GoTextFaceSource
 )
 

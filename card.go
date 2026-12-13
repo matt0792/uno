@@ -5,10 +5,8 @@ import (
 	"github.com/matt0792/uno/game"
 )
 
-// CardEntity is a card on screen. Its ID is game.NoCard while nobody here
-// can see its face, like the deck or another player's hand.
 type CardEntity struct {
-	ID      game.CardID
+	ID      game.CardID // NoCard while face down
 	Angle   Trans1
 	Flipped bool
 	Pos     Trans2

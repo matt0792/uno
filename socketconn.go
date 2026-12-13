@@ -13,8 +13,6 @@ import (
 
 const reconnectDelay = 2 * time.Second
 
-// SocketConn plays in a room on a server. It redials whenever the connection
-// drops, and the room answers a reconnect with everything needed to carry on.
 type SocketConn struct {
 	url string
 
@@ -62,13 +60,12 @@ func (s *SocketConn) run() {
 		s.mu.Unlock()
 		conn.CloseNow()
 		if first.Error != "" {
-			return // turned away, like a game already in progress, so trying again won't help
+			return // turned away, retrying won't help
 		}
 		time.Sleep(reconnectDelay)
 	}
 }
 
-// Send drops the request while disconnected; the player just clicks again.
 func (s *SocketConn) Send(req room.Request) {
 	s.mu.Lock()
 	conn := s.conn

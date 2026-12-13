@@ -20,7 +20,7 @@ const (
 type Action struct {
 	Kind  ActionKind
 	Card  CardID
-	Color CardColor // the colour a wild asks for
+	Color CardColor // for wilds
 }
 
 type EventKind int
@@ -28,7 +28,7 @@ type EventKind int
 const (
 	EventPlay EventKind = iota
 	EventDraw
-	EventReshuffle // the pile, except its top card, becomes the deck
+	EventReshuffle
 	EventTurn
 )
 
@@ -36,10 +36,9 @@ type Event struct {
 	Kind   EventKind
 	Player int
 	Card   CardID
-	Color  CardColor // the colour to match after a play
+	Color  CardColor
 }
 
-// For hides the cards another player draws.
 func (e Event) For(player int) Event {
 	if e.Kind == EventDraw && e.Player != player {
 		e.Card = NoCard
@@ -54,8 +53,8 @@ type Match struct {
 	Pile     []CardID
 	Turn     int
 	Dir      int
-	Color    CardColor // the colour to match, which a wild sets
-	Finished []int     // players in the order they ran out of cards, ending with the loser
+	Color    CardColor
+	Finished []int // ends with the loser
 }
 
 func NewMatch(defs []Card, players int) *Match {
@@ -145,7 +144,7 @@ func (m *Match) Apply(p int, a Action) (events []Event, err error) {
 		return nil, errors.New("not your turn")
 	}
 
-	effect := CardTypeNumber // drawing has no effect, same as a number card
+	effect := CardTypeNumber
 	switch a.Kind {
 	case ActionPlay:
 		i := slices.Index(m.Hands[p], a.Card)

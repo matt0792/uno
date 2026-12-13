@@ -32,7 +32,6 @@ func (in *inbox) take(userID string) []Message {
 	return msgs
 }
 
-// waitFor drains a user's messages until one passes ok.
 func (in *inbox) waitFor(t *testing.T, userID string, ok func(Message) bool) Message {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -148,7 +147,7 @@ func TestAGameRunsToTheEnd(t *testing.T) {
 	r.Handle("ann", Request{Kind: RequestAddBot})
 	r.Handle("ann", Request{Kind: RequestAddBot})
 	r.Handle("ann", Request{Kind: RequestStart})
-	r.Leave("ann") // a bot takes over her seat, so it's bots all the way down
+	r.Leave("ann")
 
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {

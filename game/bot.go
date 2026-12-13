@@ -1,7 +1,5 @@
 package game
 
-// BotMove plays the first card it can, keeping a wild for when nothing else
-// fits, and draws when it has nothing.
 func BotMove(m *Match, p int) Action {
 	wild := NoCard
 	for _, c := range m.Hands[p] {

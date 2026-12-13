@@ -16,8 +16,6 @@ func id(t *testing.T, c Card) CardID {
 	return CardID(i)
 }
 
-// rigged builds a match where each player holds exactly the given cards and
-// everything else is in the deck.
 func rigged(t *testing.T, top Card, hands ...[]Card) *Match {
 	t.Helper()
 	m := &Match{Defs: defs, Hands: make([][]CardID, len(hands)), Dir: 1}

@@ -31,10 +31,10 @@ const (
 type Card struct {
 	Color    CardColor
 	CardType CardType
-	Number   int // 0 unless CardType is CardTypeNumber
+	Number   int // 0 if not a number card
 }
 
-// StandardDeck is every card in the game. A CardID is an index into it.
+// A CardID indexes into StandardDeck.
 func StandardDeck() []Card {
 	var deck []Card
 	for _, color := range CardColors {
