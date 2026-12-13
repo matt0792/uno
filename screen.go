@@ -1,8 +1,12 @@
 package main
 
 import (
+	"image/color"
+
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 type Clickable struct {
@@ -38,4 +42,18 @@ func (sc *ScreenController) Update() {
 	if hit != nil && hit.OnClick != nil && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		hit.OnClick()
 	}
+}
+
+type Button struct {
+	Clickable
+	Label string
+}
+
+func (b *Button) Draw(screen *ebiten.Image) {
+	fill := color.RGBA{0x30, 0x30, 0x48, 0xff}
+	if b.Hovered {
+		fill = color.RGBA{0x50, 0x50, 0x78, 0xff}
+	}
+	vector.FillRect(screen, float32(b.X), float32(b.Y), float32(b.W), float32(b.H), fill, false)
+	drawText(screen, b.Label, b.X+b.W/2, b.Y+b.H/2, 28, text.AlignCenter)
 }

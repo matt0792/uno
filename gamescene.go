@@ -1,11 +1,16 @@
 package main
 
 import (
+	"image/color"
+	"log"
 	"math"
 
-	"github.com/google/uuid"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+	"github.com/matt0792/uno/game"
+	"github.com/matt0792/uno/room"
 )
 
 type step struct {
@@ -36,190 +41,244 @@ func (q *Sequence) Update() {
 	fn()
 }
 
-type Player struct {
-	ID    string
-	Bot   bool
-	Cards CardStack
-}
-
-func (p *Player) GetID() string {
-	return p.ID
-}
-
-type GameSettings struct {
-	StartingCards int
-}
-
 type GameScene struct {
+	conn  Conn
+	lobby room.Lobby
+	you   int
+	turn  int
+	color game.CardColor
+	over  bool // the game has ended and the lobby takes over once the animations finish
+	next  Scene
+
 	ctrl         ScreenController
-	settings     GameSettings
-	players      []*Player
+	hands        []*CardStack // indexed by seat
 	deck, played CardStack
 	seq          Sequence
 
-	match    *Match
-	brains   []Controller
-	human    Human
-	entities []*CardEntity
+	wild     game.CardID // the wild waiting on a colour, or game.NoCard
+	picker   ScreenController
+	swatches []*Clickable // one per game.CardColors
 }
 
 const playHeight = (screenH / 2) - 100
 
-func NewGameScene(players int) *GameScene {
+func NewGameScene(conn Conn, lobby room.Lobby, t room.Table) *GameScene {
 	g := &GameScene{
-		settings: GameSettings{StartingCards: 7},
-		players:  []*Player{},
-		deck:     CardStack{Pos: Vec2{screenW/2 + 60, playHeight}, FaceDown: true, Mess: 0.01},
-		played:   CardStack{Pos: Vec2{screenW/2 - 160, playHeight}, Mess: 0.4},
-		match:    NewMatch(cards, players),
+		conn:   conn,
+		lobby:  lobby,
+		you:    t.You,
+		turn:   t.Turn,
+		color:  t.Color,
+		wild:   game.NoCard,
+		deck:   CardStack{Pos: Vec2{screenW/2 + 60, playHeight}, FaceDown: true, Mess: 0.01},
+		played: CardStack{Pos: Vec2{screenW/2 - 160, playHeight}, Mess: 0.4},
 	}
 
-	for range players {
-		g.players = append(g.players, &Player{
-			ID:    uuid.NewString(),
-			Cards: CardStack{Pos: Vec2{0, 0}, Spread: true, MaxWidth: screenW - 100}})
+	for range t.Deck {
+		g.deck.Push(NewCardEntity(game.NoCard, g.deck.Pos.x, g.deck.Pos.y))
+	}
+	for _, id := range t.Pile {
+		g.played.Push(NewCardEntity(id, g.played.Pos.x, g.played.Pos.y))
 	}
 
-	ids := map[*CardEntity]CardID{}
-	for i, c := range cards {
-		e := NewCardEntity(c, g.deck.Pos.x, g.deck.Pos.y)
-		g.entities = append(g.entities, e)
-		ids[e] = CardID(i)
-		g.deck.Push(e)
+	const cx, cy = screenW / 2, screenH / 2
+	const rx, ry = 460, 360
+	n := len(t.Counts)
+	for i, count := range t.Counts {
+		seat := (i - t.You + n) % n
+		a := math.Pi/2 + 2*math.Pi*float64(seat)/float64(n)
+		hand := &CardStack{
+			Pos:      Vec2{cx + rx*math.Cos(a), cy + ry*math.Sin(a)},
+			Spread:   true,
+			Centered: true,
+			FaceDown: seat != 0,
+			MaxWidth: 300,
+		}
+		if seat == 0 {
+			hand.MaxWidth = 800
+			hand.Lift = 25
+		}
+		for j := range count {
+			id := game.NoCard
+			if i == t.You {
+				id = t.Hand[j]
+			}
+			hand.Push(NewCardEntity(id, g.deck.Pos.x, g.deck.Pos.y))
+		}
+		g.hands = append(g.hands, hand)
 	}
 
-	// gross
-	g.brains = []Controller{&g.human}
-	for range g.players[1:] {
-		g.brains = append(g.brains, &Bot{})
+	ready := func() bool { return g.turn == g.you && !g.seq.Busy() && !g.over }
+	act := func(a game.Action) {
+		g.conn.Send(room.Request{Kind: room.RequestAct, Action: a})
 	}
 
-	submit := func(a Action) {
-		if g.match.Turn == 0 && !g.seq.Busy() {
-			g.human.pending = &a
+	mine := g.hands[g.you]
+	mine.OnClick = func() {
+		c := mine.HoveredCard
+		if c == nil || !ready() {
+			return
+		}
+		if defs[c.ID].CardType == game.CardTypeWild {
+			g.wild = c.ID
+			return
+		}
+		act(game.Action{Kind: game.ActionPlay, Card: c.ID})
+	}
+	g.deck.OnClick = func() {
+		if ready() {
+			act(game.Action{Kind: game.ActionDraw, Card: game.NoCard})
 		}
 	}
-	hand := &g.players[0].Cards
-	hand.OnClick = func() {
-		if c := hand.HoveredCard; c != nil {
-			submit(Action{ActionPlay, ids[c]})
-		}
-	}
-	g.deck.OnClick = func() { submit(Action{Kind: ActionDraw}) }
-	g.ctrl.Add(&hand.Clickable)
+	g.ctrl.Add(&mine.Clickable)
 	g.ctrl.Add(&g.deck.Clickable)
 
-	g.LayoutPlayers(0)
-	g.animate(g.match.Deal(g.settings.StartingCards))
+	// clicking anywhere off the swatches puts the wild back
+	g.picker.Add(&Clickable{W: screenW, H: screenH, OnClick: func() { g.wild = game.NoCard }})
+	w, h := NewCardEntity(game.NoCard, 0, 0).Size()
+	for i, c := range game.CardColors {
+		swatch := &Clickable{
+			X: screenW/2 + (float64(i)-2)*(w+handGap) + handGap/2,
+			Y: playHeight,
+			W: w,
+			H: h,
+			OnClick: func() {
+				act(game.Action{Kind: game.ActionPlay, Card: g.wild, Color: c})
+				g.wild = game.NoCard
+			},
+		}
+		g.swatches = append(g.swatches, swatch)
+		g.picker.Add(swatch)
+	}
+
 	return g
 }
 
-func (g *GameScene) restart() {
-	g.seq = Sequence{}
-	g.human.pending = nil
-
-	total := g.played.Len()
-
-	// hands -> discard
-	for _, p := range g.players {
-		for range p.Cards.Len() {
-			g.seq.Add(2, func() { g.played.Push(p.Cards.Pop()) })
-			total++
-		}
-	}
-
-	// discard -> deck
-	for range total {
-		g.seq.Add(0, func() { g.deck.Push(g.played.Pop()) })
-	}
-
-	g.match = NewMatch(g.match.Defs, len(g.players))
-	g.HandOutCards()
-}
-
-func (g *GameScene) animate(events []Event) {
+func (g *GameScene) animate(events []game.Event) {
 	for _, ev := range events {
-		g.seq.Add(5, func() {
-			c, hand := g.entities[ev.Card], &g.players[ev.Player].Cards
+		delay := 5
+		if ev.Kind == game.EventTurn {
+			delay = 0
+		}
+		g.seq.Add(delay, func() {
 			switch ev.Kind {
-			case ActionDraw:
-				g.deck.Remove(c)
-				hand.Push(c)
-			case ActionPlay:
-				hand.Remove(c)
-				g.played.Push(c)
-			case EventReshuffle:
-				for _, id := range ev.Cards {
-					g.played.Remove(g.entities[id])
-					g.deck.Push(g.entities[id])
+			case game.EventDraw:
+				c := g.deck.Pop()
+				c.ID = ev.Card
+				g.hands[ev.Player].Push(c)
+			case game.EventPlay:
+				hand := g.hands[ev.Player]
+				c := hand.Top()
+				for _, held := range hand.cards {
+					if held.ID == ev.Card {
+						c = held.CardEntity
+					}
 				}
+				hand.Remove(c)
+				c.ID = ev.Card
+				g.played.Push(c)
+				g.color = ev.Color
+			case game.EventReshuffle:
+				top := g.played.Pop()
+				for g.played.Len() > 0 {
+					c := g.played.Pop()
+					c.ID = game.NoCard
+					g.deck.Push(c)
+				}
+				g.played.Push(top)
+			case game.EventTurn:
+				g.turn = ev.Player
 			}
-
 		})
 	}
 }
 
-func (g *GameScene) Update() (next Scene, err error) {
-	if inpututil.IsKeyJustPressed(ebiten.KeyR) {
-		g.restart()
-		return nil, nil
+func (g *GameScene) Update() (Scene, error) {
+	for !g.over {
+		m, ok := g.conn.Next()
+		if !ok {
+			break
+		}
+		if m.Table != nil {
+			return NewGameScene(g.conn, g.lobby, *m.Table), nil
+		}
+		g.animate(m.Events)
+		if m.Lobby != nil {
+			lobby := *m.Lobby
+			g.lobby = lobby
+			if !lobby.Playing {
+				g.over = true
+				g.seq.Add(90, func() { g.next = NewLobbyScene(g.conn, lobby) })
+			}
+		}
+		if m.Error != "" {
+			log.Println(m.Error)
+		}
 	}
 
 	g.seq.Update()
-	g.ctrl.Update()
-
-	if g.match.Over() {
-		g.restart()
-		return
+	if g.next != nil {
+		return g.next, nil
 	}
 
-	if !g.seq.Busy() && !g.match.Over() {
-		p := g.match.Turn
-		if a, ok := g.brains[p].Act(g.match, p); ok {
-			if events, err := g.match.Apply(p, a); err == nil {
-				g.animate(events)
-			}
+	if g.wild != game.NoCard {
+		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+			g.wild = game.NoCard
 		}
+		g.picker.Update()
+	} else {
+		g.ctrl.Update()
 	}
 
 	g.deck.Update()
 	g.played.Update()
-	for _, p := range g.players {
-		p.Cards.Update()
+	for _, h := range g.hands {
+		h.Update()
 	}
-
 	return nil, nil
 }
 
 func (g *GameScene) Draw(screen *ebiten.Image) {
 	g.deck.Draw(screen)
 	g.played.Draw(screen)
-	for _, p := range g.players {
-		p.Cards.Draw(screen)
+
+	if top := g.played.Top(); top != nil && top.ID != game.NoCard && defs[top.ID].CardType == game.CardTypeWild {
+		if img, ok := blankCards[g.color]; ok {
+			op := &ebiten.DrawImageOptions{}
+			op.GeoM.Scale(0.5, 0.5)
+			op.GeoM.Translate(g.played.Pos.x-90, g.played.Pos.y+40)
+			screen.DrawImage(img, op)
+		}
 	}
-}
 
-func (g *GameScene) HandOutCards() {
-	g.animate(g.match.Deal(g.settings.StartingCards))
-}
+	for i, h := range g.hands {
+		h.Draw(screen)
 
-func (g *GameScene) LayoutPlayers(local int) {
-	const cx, cy = screenW / 2, screenH / 2
-	const rx, ry = 460, 360
+		name := g.lobby.Seats[i].Name
+		if !g.lobby.Seats[i].Bot && !g.lobby.Seats[i].Connected {
+			name += " (away)"
+		}
+		if i == g.turn && !g.over {
+			name = "> " + name + " <"
+		}
+		y := h.Pos.y + h.H/2 + 28
+		if i == g.you {
+			y = h.Pos.y - h.H/2 - 28
+		}
+		drawText(screen, name, h.Pos.x, y, 28, text.AlignCenter)
+	}
 
-	n := len(g.players)
-	for i, p := range g.players {
-		seat := (i - local + n) % n
-		a := math.Pi/2 + 2*math.Pi*float64(seat)/float64(n)
-
-		p.Cards.Pos = Vec2{cx + rx*math.Cos(a), cy + ry*math.Sin(a)}
-		p.Cards.Spread = true
-		p.Cards.Centered = true
-		p.Cards.FaceDown = seat != 0
-		p.Cards.MaxWidth = 300
-		if seat == 0 {
-			p.Cards.MaxWidth = 800
-			p.Cards.Lift = 25
+	if g.wild != game.NoCard {
+		vector.FillRect(screen, 0, 0, screenW, screenH, color.RGBA{0, 0, 0, 0xa0}, false)
+		drawText(screen, "pick a colour", screenW/2, playHeight-50, 36, text.AlignCenter)
+		for i, s := range g.swatches {
+			op := &ebiten.DrawImageOptions{}
+			lift := 0.0
+			if s.Hovered {
+				lift = 20
+			}
+			op.GeoM.Translate(s.X, s.Y-lift)
+			screen.DrawImage(blankCards[game.CardColors[i]], op)
 		}
 	}
 }

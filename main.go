@@ -2,11 +2,13 @@ package main
 
 import (
 	_ "embed"
+	"flag"
 	"fmt"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/matt0792/uno/room"
 )
 
 const (
@@ -79,7 +81,6 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	if g.showCRTInfo {
 		ebitenutil.DebugPrint(screen, fmt.Sprintf("CRT: %.2f", g.crtAmount))
 	}
-	g.s.Draw(screen)
 }
 
 func (g *Game) Layout(_, _ int) (int, int) { return screenW, screenH }
@@ -92,7 +93,14 @@ func main() {
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetScreenFilterEnabled(false)
 
-	s := NewGameScene(4)
+	join := flag.String("join", "", "websocket URL of an online room; plays offline against bots without one")
+	flag.Parse()
+
+	var conn Conn = NewLocalConn(3)
+	if *join != "" {
+		conn = DialSocket(*join)
+	}
+	s := NewLobbyScene(conn, room.Lobby{})
 
 	g := NewGame(s)
 

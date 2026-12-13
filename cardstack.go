@@ -86,7 +86,7 @@ func (s *CardStack) Update() {
 		origin.y -= s.H / 2
 	}
 	s.X, s.Y = origin.x, origin.y-s.Lift
-	s.W, s.H = s.W, h+s.Lift
+	s.H = h + s.Lift
 
 	s.HoveredCard = nil
 	if s.Lift > 0 {

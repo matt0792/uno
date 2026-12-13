@@ -6,28 +6,24 @@ import (
 	"image"
 	_ "image/png"
 	"strconv"
-	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
+	"github.com/matt0792/uno/game"
+	"golang.org/x/image/font/gofont/gomonobold"
 )
 
 //go:embed assets/*.png
 var assets embed.FS
 
-var cards []Card
+var defs = game.StandardDeck()
 
-var cardBackImg *ebiten.Image
-
-func GetCardAsset(color CardColor, cardType CardType, num int) (Card, bool) {
-	for _, c := range cards {
-		if c.Color == color && c.CardType == cardType && c.Number == num {
-			return c, true
-		}
-	}
-
-	var zero Card
-	return zero, false
-}
+var (
+	cardFaces   []*ebiten.Image // indexed by game.CardID
+	cardBackImg *ebiten.Image
+	blankCards  = map[game.CardColor]*ebiten.Image{} // shown when picking a wild's colour
+	fontSource  *text.GoTextFaceSource
+)
 
 const cardScale = 4.0
 
@@ -57,80 +53,39 @@ func loadImage(path string) *ebiten.Image {
 }
 
 func LoadAssets() {
-	items, _ := assets.ReadDir("assets")
-	for _, item := range items {
-		if !item.IsDir() {
-			card, ok := parseCard(item.Name())
-			if ok {
-				cards = append(cards, card)
-			}
-		}
-	}
-}
+	cardBackImg = loadImage("color_back.png")
 
-func parseCard(path string) (Card, bool) {
-	trimmed := strings.TrimSuffix(path, ".png")
-
-	if trimmed == "color_back" {
-		cardBackImg = loadImage(path)
-		var zero Card
-		return zero, false
-	}
-
-	parts := strings.Split(trimmed, "_")
-	color := parseCardColor(parts)
-	cardType := parseCardType(parts)
-	num := 0
-	if cardType == CardTypeNumber {
-		num = parseCardNumber(parts)
-	}
-	img := loadImage(path)
-
-	return Card{
-		Img:      img,
-		Color:    color,
-		CardType: cardType,
-		Number:   num,
-	}, true
-}
-
-func parseCardType(parts []string) CardType {
-	if len(parts) >= 3 {
-		// number ?
-		_, err := strconv.Atoi(parts[2])
-		if err == nil {
-			return CardTypeNumber
+	for _, c := range defs {
+		name := map[game.CardType]string{
+			game.CardTypeNumber:  strconv.Itoa(c.Number),
+			game.CardTypeDraw:    "draw",
+			game.CardTypeEmpty:   "empty",
+			game.CardTypeReverse: "reverse",
+			game.CardTypeSkip:    "skip",
+		}[c.CardType]
+		path := "color_" + string(c.Color) + "_" + name + ".png"
+		if c.CardType == game.CardTypeWild {
+			path = "color_wild.png"
 		}
 
-		switch parts[2] {
-		case "draw":
-			return CardTypeDraw
-		case "empty":
-			return CardTypeEmpty
-		case "reverse":
-			return CardTypeReverse
-		case "skip":
-			return CardTypeSkip
+		img := loadImage(path)
+		cardFaces = append(cardFaces, img)
+		if c.CardType == game.CardTypeEmpty {
+			blankCards[c.Color] = img
 		}
 	}
 
-	return CardTypeMisc
-}
-
-func parseCardNumber(parts []string) int {
-	num, err := strconv.Atoi(parts[2])
+	var err error
+	fontSource, err = text.NewGoTextFaceSource(bytes.NewReader(gomonobold.TTF))
 	if err != nil {
 		panic(err)
 	}
-
-	return num
 }
 
-func parseCardColor(parts []string) CardColor {
-	for _, c := range CardColors {
-		if parts[1] == string(c) {
-			return c
-		}
-	}
-	return CardColorNone
+func drawText(screen *ebiten.Image, s string, x, y, size float64, align text.Align) {
+	op := &text.DrawOptions{}
+	op.GeoM.Translate(x, y)
+	op.PrimaryAlign = align
+	op.SecondaryAlign = text.AlignCenter
+	text.Draw(screen, s, &text.GoTextFace{Source: fontSource, Size: size}, op)
 }
